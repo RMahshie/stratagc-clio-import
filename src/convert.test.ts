@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { AFTER_COLUMNS, convert, type RateRow } from "./convert";
+import { AFTER_COLUMNS, NO_COMMENT, convert, type Entry, type RateRow } from "./convert";
 import { parseCsv, toCsv } from "./csv";
 import { parseRates } from "./rates";
 
@@ -18,7 +18,7 @@ describe("convert", () => {
     const csv =
       EVERHOUR_HEADER +
       '2027-01-05,1.50,2027-ACME-00001,#Dept - HR,"Call with client // Drafted memo, sent",Pat Lee,Acme - HR\r\n' +
-      "2027-01-06,0.25,2027-GLOBEX CORP-00001,#Dept - Other,,Pat Lee,Globex - Other\r\n" +
+      "2027-01-06,0.25,2027-GLOBEX CORP-00001,#Dept - Other,Reviewed contract,Pat Lee,Globex - Other\r\n" +
       "Total,1.75,2 projects,2 tags,1 comments,1 member,2 tasks";
     const { entries, problemCount } = convert(csv, RATES);
     expect(problemCount).toBe(0);
@@ -38,12 +38,12 @@ describe("convert", () => {
   it("reads Everhour's quoted format with a byte-order mark and LF line endings", () => {
     const csv =
       '﻿"Monthly Timesheet"\n"Period: Jan 1 - Jan 31, 2027"\nDay,Time,Project,Tag,Comments,Member,Task\n' +
-      '2027-01-05,1.50,"2027-GLOBEX CORP-00001","#Dept - HR","","Pat Lee","Globex - HR"\n' +
+      '2027-01-05,1.50,"2027-GLOBEX CORP-00001","#Dept - HR","Drafted policy","Pat Lee","Globex - HR"\n' +
       'Total,1.50,"1 project","1 tag","0 comments","1 member","1 task"\n';
     const { entries, problemCount } = convert(csv, RATES);
     expect(problemCount).toBe(0);
     expect(entries.map((e) => e.after)).toEqual([
-      ["1/5/2027", "1.50", "2027-GLOBEX CORP-00001", "Dept - HR", "", "Pat Lee", "FALSE", "525"],
+      ["1/5/2027", "1.50", "2027-GLOBEX CORP-00001", "Dept - HR", "Drafted policy", "Pat Lee", "FALSE", "525"],
     ]);
   });
 
@@ -55,17 +55,21 @@ describe("convert", () => {
   it("flags rows Clio would get wrong", () => {
     const csv =
       EVERHOUR_HEADER +
-      "2027-01-05,1.00,2027-NEW CLIENT-00001,#Dept - HR,,Pat Lee,New - HR\r\n" +
-      "2027-01-06,0.50,2027-ACME-00001,,,Pat Lee,Acme\r\n" +
-      "2027-01-07,0.50,,#Dept - HR,,Pat Lee,No project\r\n" +
-      "2027-01-08,0.50,2027-ACME-00001,#Dept - HR #Urgent,,Pat Lee,Acme\r\n";
+      "2027-01-05,1.00,2027-NEW CLIENT-00001,#Dept - HR,Call,Pat Lee,New - HR\r\n" +
+      "2027-01-06,0.50,2027-ACME-00001,,Call,Pat Lee,Acme\r\n" +
+      "2027-01-07,0.50,,#Dept - HR,Call,Pat Lee,No project\r\n" +
+      "2027-01-08,0.50,2027-ACME-00001,#Dept - HR #Urgent,Call,Pat Lee,Acme\r\n" +
+      "2027-01-09,0.50,2027-ACME-00001,#Dept - HR,,Pat Lee,Acme\r\n" +
+      "2027-01-10,0.50,2027-ACME-00001,#Dept - HR, // ,Pat Lee,Acme\r\n";
     const { entries, problemCount } = convert(csv, RATES);
-    expect(problemCount).toBe(4);
+    expect(problemCount).toBe(6);
     expect(entries[0].problems).toEqual(["Matter not in Rates"]);
     expect(entries[0].after[7]).toBe("0");
     expect(entries[1].problems).toEqual(["No tag"]);
     expect(entries[2].problems).toEqual(["No project"]);
     expect(entries[3].problems).toEqual(["More than one tag"]);
+    expect(entries[4].problems).toEqual([NO_COMMENT]);
+    expect(entries[5].problems).toEqual([NO_COMMENT]);
   });
 
   it("rejects files that aren't Everhour timesheets", () => {
@@ -89,6 +93,8 @@ describe.skipIf(!SAMPLES.every((name) => existsSync(sampleUrl(name))))("real exp
   const nonBillableMatters = new Set(
     clioRows.filter((r) => r[at("Non-billable ($)")] !== "").map((r) => r[at("Matter number")].replace(/\s+/g, " ")),
   );
+  // These copies had their comments removed, so "No comment" is the one problem every row should have.
+  const onlyMissingComments = (entries: Entry[]) => entries.every((e) => e.problems.join() === NO_COMMENT);
   const rates = parseRates(sample("Example time sheet(Rates).csv")).map((r) => ({
     ...r,
     nonBillable: nonBillableMatters.has(r.matter),
@@ -96,7 +102,7 @@ describe.skipIf(!SAMPLES.every((name) => existsSync(sampleUrl(name))))("real exp
 
   it("reproduces every entry that last month's import put into Clio", () => {
     const sheet = convert(sample("everhour last month.csv"), rates);
-    expect(sheet.problemCount).toBe(0);
+    expect(onlyMissingComments(sheet.entries)).toBe(true);
     expect(sheet.entries).toHaveLength(37);
 
     const key = (date: string, hours: number, matter: string, category: string, rate: number, nonBillable: boolean) =>
@@ -126,7 +132,7 @@ describe.skipIf(!SAMPLES.every((name) => existsSync(sampleUrl(name))))("real exp
   it("converts this month's export with no problems", () => {
     const sheet = convert(sample("Removed Comments - Monthly_Timesheet_2026-Dec-01-2026-Dec-31.csv"), rates);
     expect(sheet.entries).toHaveLength(59);
-    expect(sheet.problemCount).toBe(0);
+    expect(onlyMissingComments(sheet.entries)).toBe(true);
     expect(sheet.totalHours).toBe(68.41);
     expect(sheet.entries[0].after[0]).toBe("12/18/2026");
     expect(sheet.entries.at(-1)!.after[0]).toBe("12/1/2026");
@@ -135,7 +141,7 @@ describe.skipIf(!SAMPLES.every((name) => existsSync(sampleUrl(name))))("real exp
   it("reads Everhour's own export the same as an Excel-saved copy", () => {
     const raw = convert(sample("everhour raw - no comments.csv"), rates);
     const excel = convert(sample("Removed Comments - Monthly_Timesheet_2026-Dec-01-2026-Dec-31.csv"), rates);
-    expect(raw.problemCount).toBe(0);
+    expect(onlyMissingComments(raw.entries)).toBe(true);
     expect(raw.entries.map((e) => e.after)).toEqual(excel.entries.map((e) => e.after));
   });
 });

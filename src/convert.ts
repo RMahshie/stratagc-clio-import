@@ -30,6 +30,8 @@ export const AFTER_COLUMNS = [
 // For each Clio column, the Everhour column it comes from; -1 marks a column the conversion adds.
 export const AFTER_SOURCE = [0, 1, 2, 3, 4, 5, -1, -1];
 
+export const NO_COMMENT = "No comment";
+
 export const NUMERIC_BEFORE = new Set(["Time"]);
 export const NUMERIC_AFTER = new Set(["quantity", "price"]);
 
@@ -75,6 +77,7 @@ export function convert(csvText: string, rates: RateRow[]): ConvertedSheet {
 
     if (tag === "") problems.push("No tag");
     if ((tag.match(/#/g) ?? []).length > 1) problems.push("More than one tag");
+    if (comments.replace(/\/\//g, "").trim() === "") problems.push(NO_COMMENT);
 
     entries.push({
       before,

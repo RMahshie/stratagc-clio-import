@@ -11,6 +11,7 @@ import {
   BEFORE_COLUMNS,
   NUMERIC_AFTER,
   NUMERIC_BEFORE,
+  NO_COMMENT,
   convert,
   type ConvertedSheet,
   type RateRow,
@@ -261,6 +262,14 @@ export default function App() {
   async function save() {
     if (!selected || !folders?.clio || !result || !("sheet" in result)) return;
     const { sheet } = result;
+    const missingComments = sheet.entries.filter((e) => e.problems.includes(NO_COMMENT)).length;
+    if (missingComments > 0) {
+      await message(
+        `${plural(missingComments, "row")} ${missingComments === 1 ? "has" : "have"} no comment. Add ${missingComments === 1 ? "it" : "them"} in Everhour and download the CSV again.`,
+        { kind: "error" },
+      );
+      return;
+    }
     if (
       sheet.problemCount > 0 &&
       !(await ask(
