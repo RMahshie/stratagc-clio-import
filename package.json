@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "test": "vitest run",
-    "release": "node scripts/release.mjs"
+    "release": "node scripts/release.mjs",
+    "clio:check": "op run --environment=\"${STRATAGC_OP_ENV:?Set STRATAGC_OP_ENV to the 1Password Environment ID}\" -- node scripts/clio-check.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
